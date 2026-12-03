@@ -18,7 +18,12 @@ import java.util.concurrent.TimeUnit
 class PingBackend(context: Context) {
     internal val baseUrl = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
     internal val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY.trim()
-    val isConfigured: Boolean get() = baseUrl.startsWith("https://") && publishableKey.isNotBlank()
+    val isConfigured: Boolean
+        get() = publishableKey.isNotBlank() && runCatching {
+            val projectUrl = baseUrl.toHttpUrl()
+            projectUrl.scheme == "https" && projectUrl.encodedPath == "/" &&
+                projectUrl.encodedQuery == null && projectUrl.encodedFragment == null
+        }.getOrDefault(false)
     val sessionStore = SecureSessionStore(context)
     @Volatile private var session: PingSession? = sessionStore.load()
 
@@ -32,13 +37,53 @@ class PingBackend(context: Context) {
     fun currentSession(): PingSession? = session
 
     fun signUp(email: String, password: String, username: String, displayName: String): JSONObject {
+        if (!isConfigured) throw IOException("Ping is not connected to Supabase. Check the Project URL and publishable key.")
         val payload = JSONObject()
             .put("email", email.trim())
             .put("password", password)
             .put("data", JSONObject().put("username", username.trim().lowercase()).put("display_name", displayName.trim()))
-        val result = request("/auth/v1/signup", "POST", payload, authenticated = false)
+        val signupUrl = (baseUrl + "/auth/v1/signup").toHttpUrl().newBuilder()
+            .addQueryParameter("redirect_to", PingAuthCallback.REDIRECT_URL)
+            .build()
+            .toString()
+        val result = JSONObject(requestRawUrl(signupUrl, "POST", payload, authenticated = false))
         acceptSession(result)
         return result
+    }
+
+    /**
+     * Completes the email-confirmation link. The access token is validated against
+     * Supabase's /auth/v1/user endpoint before the encrypted session store is updated.
+     */
+    fun completeAuthCallback(callbackUrl: String) {
+        if (!isConfigured) throw IOException("Ping is not connected to Supabase. Check the Project URL and publishable key.")
+        val tokens = PingAuthCallback.parse(callbackUrl)
+        val userUrl = (baseUrl + "/auth/v1/user").toHttpUrl()
+        val request = Request.Builder()
+            .url(userUrl)
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer ${tokens.accessToken}")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        val user = http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException(errorMessage(raw, response.code))
+            JSONObject(raw)
+        }
+        val verifiedUserId = user.optString("id")
+        if (verifiedUserId.isBlank()) throw IOException("Supabase did not return a valid account for this confirmation link.")
+
+        val response = JSONObject()
+            .put("access_token", tokens.accessToken)
+            .put("refresh_token", tokens.refreshToken)
+            .put("expires_at", tokens.expiresAtEpochSeconds)
+            .put("user", user)
+        acceptSession(response)
+        val savedSession = session
+        if (savedSession == null || savedSession.userId != verifiedUserId) {
+            throw IOException("Ping could not save the verified account session. Please sign in again.")
+        }
     }
 
     fun signIn(email: String, password: String): JSONObject {

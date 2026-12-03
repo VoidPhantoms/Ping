@@ -1,5 +1,6 @@
 package com.voidphantoms.ping.data
 
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,6 +12,33 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Builds the HTTPS handshake URL consumed by OkHttp's WebSocket implementation.
+ * OkHttp performs the HTTP(S)-to-WebSocket protocol upgrade internally.
+ * Do not turn this URL into wss:// before calling toHttpUrl(): HttpUrl accepts
+ * only http:// and https:// URLs.
+ */
+internal fun buildPingRealtimeHandshakeUrl(
+    projectUrl: String,
+    publishableKey: String
+): HttpUrl {
+    require(publishableKey.isNotBlank()) { "The Supabase publishable key is missing." }
+
+    val base = projectUrl.trim().toHttpUrl()
+    require(base.scheme == "https") {
+        "Realtime requires the HTTPS Supabase Project URL."
+    }
+    require(base.encodedPath == "/" && base.encodedQuery == null && base.encodedFragment == null) {
+        "Use the Supabase Project URL only, without /rest/v1, /auth/v1, or another endpoint path."
+    }
+
+    return base.newBuilder()
+        .addPathSegments("realtime/v1/websocket")
+        .addQueryParameter("apikey", publishableKey)
+        .addQueryParameter("vsn", "1.0.0")
+        .build()
+}
 
 /** Supabase Realtime v1 Phoenix protocol subscription with automatic reconnect. */
 class PingRealtime(
@@ -27,6 +55,7 @@ class PingRealtime(
     private val topic = "realtime:conversation:$conversationId"
     private val refs = AtomicLong(1)
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+
     @Volatile private var socket: WebSocket? = null
     @Volatile private var closed = false
     @Volatile private var retrySeconds = 1L
@@ -44,25 +73,24 @@ class PingRealtime(
         }, 20, 25, TimeUnit.SECONDS)
     }
 
-    @Synchronized private fun connect() {
+    @Synchronized
+    private fun connect() {
         if (closed) return
-        val httpUrl = projectUrl.trimEnd('/').replaceFirst("https://", "wss://")
-            .replaceFirst("http://", "ws://")
-            .plus("/realtime/v1/websocket")
-            .toHttpUrl().newBuilder()
-            .addQueryParameter("apikey", publishableKey)
-            .addQueryParameter("vsn", "1.0.0")
-            .build()
+
+        // Keep the URL HTTPS here. OkHttp's newWebSocket() performs the WSS upgrade.
+        val handshakeUrl = buildPingRealtimeHandshakeUrl(projectUrl, publishableKey)
         val currentToken = accessTokenProvider()
         if (currentToken.isBlank()) {
             onConnection(false)
             scheduleReconnect()
             return
         }
+
         activeAccessToken = currentToken
-        val request = Request.Builder().url(httpUrl)
+        val request = Request.Builder().url(handshakeUrl)
             .header("Authorization", "Bearer $currentToken")
             .build()
+
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 onConnection(false)
@@ -176,10 +204,13 @@ class PingRealtime(
     }
 
     override fun close() {
+        if (closed) return
         closed = true
         socket?.close(1000, "screen closed")
         socket = null
         scheduler.shutdownNow()
+        http.dispatcher.cancelAll()
+        http.connectionPool.evictAll()
         http.dispatcher.executorService.shutdown()
         onConnection(false)
     }

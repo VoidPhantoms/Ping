@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit) {
+fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit, authCallbackError: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var createAccount by remember { mutableStateOf(false) }
@@ -73,9 +73,7 @@ fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(PingThemeColors.Background)) {
-        Box(Modifier.align(Alignment.TopEnd).size(260.dp).offset(x = 80.dp, y = (-70).dp)
-            .background(Brush.radialGradient(listOf(PingThemeColors.Purple.copy(alpha = .07f), Color.Transparent)), CircleShape))
+    PingAmbientBackdrop(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 26.dp).imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -91,7 +89,7 @@ fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit) {
             Text("Conversations, in motion.", color = PingThemeColors.Muted, fontSize = 14.sp)
             Spacer(Modifier.height(28.dp))
 
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PingThemeColors.Surface).padding(4.dp)) {
+            Row(Modifier.fillMaxWidth().pingGlass(CircleShape, elevated = false).padding(4.dp)) {
                 AuthModeButton("Sign in", !createAccount, Modifier.weight(1f)) { createAccount = false; message = null; error = null }
                 AuthModeButton("Create account", createAccount, Modifier.weight(1f)) { createAccount = true; message = null; error = null }
             }
@@ -107,9 +105,10 @@ fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             PingInput(value = password, onValueChange = { password = it }, label = "Password", password = true)
 
-            if (error != null) {
+            val visibleError = authCallbackError ?: error
+            if (visibleError != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(error!!, color = PingThemeColors.Coral, fontSize = 13.sp)
+                Text(visibleError, color = PingThemeColors.Coral, fontSize = 13.sp)
             }
             if (message != null) {
                 Spacer(Modifier.height(10.dp))
@@ -130,15 +129,15 @@ fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit) {
                                 else backend.signIn(email, password)
                             }
                             if (backend.currentSession() != null) onSignedIn()
-                            else message = "Account created. Check your email for the confirmation link, then sign in."
+                            else message = "Account created. Check your email and open the confirmation link on this device to return to Ping."
                         } catch (e: Exception) {
                             error = e.message ?: "Could not complete the request."
                         } finally { busy = false }
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PingThemeColors.Purple)
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PingThemeColors.OnAccent)
@@ -152,9 +151,10 @@ fun AuthScreen(backend: PingBackend, onSignedIn: () -> Unit) {
 
 @Composable
 private fun AuthModeButton(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(13.dp)).background(if (selected) PingThemeColors.Surface2 else Color.Transparent)
+    Box(modifier.clip(CircleShape)
+        .background(if (selected) PingThemeColors.Purple else Color.Transparent)
         .clickable(onClick = onClick).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Text(text, fontSize = 13.sp, color = if (selected) PingThemeColors.PurpleBright else PingThemeColors.Muted,
+        Text(text, fontSize = 13.sp, color = if (selected) PingThemeColors.OnAccent else PingThemeColors.Muted,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
@@ -178,7 +178,7 @@ fun PingInput(
         singleLine = true,
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = PingThemeColors.Purple,
             unfocusedBorderColor = PingThemeColors.Border,
@@ -262,40 +262,51 @@ fun PingShell(
             onBlock = { userId ->
                 scope.launch {
                     runCatching { withContext(Dispatchers.IO) { backend.blockUser(userId) } }
-                        .onSuccess { Toast.makeText(context, "Account blocked", Toast.LENGTH_SHORT).show(); activeConversation = null; refreshInbox() }
+                        .onSuccess {
+                            Toast.makeText(context, "Account blocked", Toast.LENGTH_SHORT).show()
+                            activeConversation = null
+                            refreshInbox()
+                        }
                         .onFailure { Toast.makeText(context, it.message ?: "Could not block account", Toast.LENGTH_LONG).show() }
                 }
             }
         )
     } else {
-        Column(Modifier.fillMaxSize().background(PingThemeColors.Background)) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                PingTab.Chats -> InboxScreen(
-                    conversations = conversations,
-                    refreshing = refreshing,
-                    error = inboxError,
-                    onRefresh = { scope.launch { refreshInbox() } },
-                    onNewChat = { tab = PingTab.People },
-                    onOpenChat = { activeConversation = it }
-                )
-                PingTab.People -> PeopleScreen(
-                    backend = backend,
-                    onOpenPerson = { person -> scope.launch { openPerson(person) } },
-                    onCreateGroup = { name, ids -> scope.launch { createGroup(name, ids) } }
-                )
-                PingTab.You -> ProfileScreen(
-                    backend = backend,
-                    profile = profile,
-                    email = session.email,
-                    onSaved = { updated -> profile = updated; onProfileChanged(updated); Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show() },
-                    onSignOut = onSignedOut
-                )
+        PingAmbientBackdrop(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (tab) {
+                        PingTab.Chats -> InboxScreen(
+                            conversations = conversations,
+                            refreshing = refreshing,
+                            error = inboxError,
+                            onRefresh = { scope.launch { refreshInbox() } },
+                            onNewChat = { tab = PingTab.People },
+                            onOpenChat = { activeConversation = it }
+                        )
+                        PingTab.People -> PeopleScreen(
+                            backend = backend,
+                            onOpenPerson = { person -> scope.launch { openPerson(person) } },
+                            onCreateGroup = { name, ids -> scope.launch { createGroup(name, ids) } }
+                        )
+                        PingTab.You -> ProfileScreen(
+                            backend = backend,
+                            profile = profile,
+                            email = session.email,
+                            onSaved = { updated ->
+                                profile = updated
+                                onProfileChanged(updated)
+                                Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
+                            },
+                            onSignOut = onSignedOut
+                        )
+                    }
                 }
+                PingBottomBar(tab = tab, onSelect = { tab = it })
             }
-            PingBottomBar(tab = tab, onSelect = { tab = it })
         }
     }
+
 }
 
 @Composable
@@ -313,7 +324,8 @@ private fun InboxScreen(
     }
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, top = 20.dp, bottom = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                .pingGlass(RoundedCornerShape(28.dp)).padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             androidx.compose.foundation.Image(painterResource(R.drawable.ping_logo), "Ping logo", Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
@@ -323,7 +335,7 @@ private fun InboxScreen(
                 Text("Your conversations, connected", fontSize = 11.sp, color = PingThemeColors.Muted)
             }
             IconButton(onClick = onRefresh) { if (refreshing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PingThemeColors.Purple) else Icon(Icons.Default.Tune, "Refresh", tint = PingThemeColors.Muted) }
-            IconButton(onClick = onNewChat, modifier = Modifier.size(44.dp).shadow(8.dp, CircleShape).background(PingThemeColors.Purple, CircleShape)) {
+            IconButton(onClick = onNewChat, modifier = Modifier.size(46.dp).shadow(12.dp, CircleShape).background(PingThemeColors.Purple, CircleShape)) {
                 Icon(Icons.Default.Add, "New conversation", tint = PingThemeColors.OnAccent)
             }
         }
@@ -332,7 +344,7 @@ private fun InboxScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             placeholder = { Text("Search messages or chats", color = PingThemeColors.Muted) },
             leadingIcon = { Icon(Icons.Default.Search, null, tint = PingThemeColors.Muted) },
-            singleLine = true, shape = RoundedCornerShape(16.dp),
+            singleLine = true, shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = PingThemeColors.Purple,
                 unfocusedBorderColor = PingThemeColors.Border,
@@ -345,7 +357,7 @@ private fun InboxScreen(
         )
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("MESSAGES", color = PingThemeColors.Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Text("MESSAGES", color = PingThemeColors.Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.8.sp)
             Spacer(Modifier.weight(1f))
             Text("${conversations.size} chats", color = PingThemeColors.Muted, fontSize = 11.sp)
         }
@@ -384,7 +396,9 @@ private fun InboxScreen(
 @Composable
 private fun ConversationRow(conversation: PingConversation, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 19.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+            .pingGlass(RoundedCornerShape(22.dp), elevated = false)
+            .clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AvatarBadge(conversation.name, isGroup = conversation.isGroup)
@@ -412,7 +426,7 @@ private fun PingConversation.unreadCountForUi(): Int = unreadCount
 
 @Composable
 fun AvatarBadge(name: String, isGroup: Boolean = false, size: Int = 52) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(PingThemeColors.Purple.copy(alpha = .45f), PingThemeColors.Blue.copy(alpha = .25f)))), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(PingThemeColors.Purple.copy(alpha = .78f), PingThemeColors.Blue.copy(alpha = .42f), Color(0xFF17121F)))), contentAlignment = Alignment.Center) {
         if (isGroup) Icon(Icons.Default.Groups, null, tint = PingThemeColors.PurpleBright, modifier = Modifier.size((size * .48f).dp))
         else Text(name.trim().firstOrNull()?.uppercase() ?: "P", color = PingThemeColors.Text, fontSize = (size * .36f).sp, fontWeight = FontWeight.Bold)
     }
@@ -458,7 +472,7 @@ private fun PeopleScreen(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             placeholder = { Text("Enter a username", color = PingThemeColors.Muted) },
             leadingIcon = { Text("@", color = PingThemeColors.Purple, fontWeight = FontWeight.Bold) },
-            singleLine = true, shape = RoundedCornerShape(16.dp),
+            singleLine = true, shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = PingThemeColors.Purple, unfocusedBorderColor = PingThemeColors.Border,
                 cursorColor = PingThemeColors.Purple, focusedTextColor = PingThemeColors.Text, unfocusedTextColor = PingThemeColors.Text,
                 focusedContainerColor = PingThemeColors.Surface, unfocusedContainerColor = PingThemeColors.Surface)
@@ -487,7 +501,9 @@ private fun PeopleScreen(
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 10.dp)) {
                 items(results, key = { it.id }) { person ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !groupMode) { onOpenPerson(person) }.padding(horizontal = 20.dp, vertical = 11.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                            .pingGlass(RoundedCornerShape(22.dp), elevated = false)
+                            .clickable(enabled = !groupMode) { onOpenPerson(person) }.padding(horizontal = 13.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AvatarBadge(person.displayName)
@@ -509,7 +525,8 @@ private fun PeopleScreen(
             Button(
                 onClick = { if (groupName.isNotBlank() && selected.isNotEmpty()) onCreateGroup(groupName, selected.toList()) },
                 enabled = groupName.isNotBlank() && selected.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().padding(18.dp).height(50.dp),
+                modifier = Modifier.fillMaxWidth().padding(18.dp).height(52.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = PingThemeColors.Purple)
             ) { Text("Create group (${selected.size})", color = PingThemeColors.OnAccent, fontWeight = FontWeight.Bold) }
         }
@@ -534,7 +551,7 @@ private fun ProfileScreen(
         Text("Make this space yours.", color = PingThemeColors.Muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(PingThemeColors.Surface).padding(20.dp),
+            Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(28.dp)).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AvatarBadge(profile.displayName, size = 82)
@@ -544,7 +561,7 @@ private fun ProfileScreen(
             Text(email, color = PingThemeColors.Muted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(20.dp))
-        Text("PROFILE", color = PingThemeColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Text("PROFILE", color = PingThemeColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
         Spacer(Modifier.height(8.dp))
         PingInput(display, { display = it.take(48) }, "Display name")
         Spacer(Modifier.height(10.dp))
@@ -561,11 +578,13 @@ private fun ProfileScreen(
                     } catch (e: Exception) { error = e.message ?: "Could not update profile." }
                     finally { busy = false }
                 }
-            }, enabled = !busy && display.isNotBlank(), modifier = Modifier.fillMaxWidth().height(50.dp),
+            }, enabled = !busy && display.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = PingThemeColors.Purple)
         ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = PingThemeColors.OnAccent, strokeWidth = 2.dp) else Text("Save profile", color = PingThemeColors.OnAccent, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PingThemeColors.Surface).clickable(onClick = onSignOut).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(22.dp), elevated = false)
+            .clickable(onClick = onSignOut).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Logout, null, tint = PingThemeColors.Coral)
             Spacer(Modifier.width(12.dp))
             Text("Sign out", color = PingThemeColors.Text, fontWeight = FontWeight.SemiBold)
@@ -578,14 +597,17 @@ private fun ProfileScreen(
 @Composable
 private fun PingBottomBar(tab: PingTab, onSelect: (PingTab) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(PingThemeColors.Surface).padding(horizontal = 14.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+            .pingGlass(RoundedCornerShape(28.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
         PingTab.values().forEach { item ->
             val selected = tab == item
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).clickable { onSelect(item) }.padding(vertical = 7.dp),
+                Modifier.weight(1f).clip(CircleShape)
+                    .background(if (selected) PingThemeColors.Purple.copy(alpha = 0.22f) else Color.Transparent)
+                    .clickable { onSelect(item) }.padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 when (item) {

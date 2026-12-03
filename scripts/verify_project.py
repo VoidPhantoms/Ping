@@ -17,6 +17,7 @@ required = [
     "app/src/main/AndroidManifest.xml", "app/src/main/java/com/voidphantoms/ping/MainActivity.kt",
     "app/src/main/java/com/voidphantoms/ping/data/PingBackend.kt",
     "app/src/main/java/com/voidphantoms/ping/data/PingRealtime.kt",
+    "app/src/main/java/com/voidphantoms/ping/data/PingAuthCallback.kt",
     "app/src/main/java/com/voidphantoms/ping/data/SecureSessionStore.kt",
     "app/src/main/java/com/voidphantoms/ping/ui/ChatScreen.kt",
     "app/src/main/java/com/voidphantoms/ping/ui/PingScreens.kt",
@@ -24,6 +25,10 @@ required = [
     "supabase/migrations/202612020001_ping_core.sql",
     ".github/workflows/android.yml", "README.md", "docs/SECURITY_AND_LIMITS.md",
     "docs/DESIGN_SYSTEM.md", "docs/RELEASE_READINESS.md",
+    "docs/PING_REA_UPGRADE_AUDIT.md", "docs/QA_CHECKLIST.md",
+    "docs/FORGEHOUSE_VISUAL_PORT.md",
+    "app/src/test/java/com/voidphantoms/ping/data/PingAuthCallbackTest.kt",
+    "app/src/test/java/com/voidphantoms/ping/data/PingRealtimeUrlTest.kt",
 ]
 for file in required:
     check(f"required file: {file}", (ROOT / file).is_file())
@@ -70,16 +75,19 @@ realtime = (ROOT / "app/src/main/java/com/voidphantoms/ping/data/PingRealtime.kt
 check("Realtime channel join carries both refs", '"join_ref", joinRef' in realtime and '"join_ref", join)' in realtime)
 check("Realtime token refresh event is supported", '"event", "access_token"' in realtime and "refreshAccessToken" in realtime)
 check("Realtime reconnect backoff resets only after channel join", "retrySeconds = 1" in realtime and 'payload?.optString("status") == "ok"' in realtime)
-check(
-    "stable AndroidX Lifecycle version",
-    "lifecycle-runtime-ktx:2.10.0" in
-    (ROOT / "app/build.gradle.kts").read_text()
-)
+check("stable AndroidX Lifecycle version", "lifecycle-runtime-ktx:2.10.0" in (ROOT / "app/build.gradle.kts").read_text())
 theme = (ROOT / "app/src/main/java/com/voidphantoms/ping/ui/PingTheme.kt").read_text(encoding="utf-8")
-check("After Hours graphite palette", "0xFF0E1112" in theme and "0xFF171C1E" in theme)
-check("restrained periwinkle and sea-glass accents", "0xFF929BD2" in theme and "0xFF78AEB2" in theme)
-check("warm neutral text palette", "0xFFF0EEE8" in theme and "0xFFA4AAA6" in theme)
-check("Android system bars match graphite theme", "#0E1112" in (ROOT / "app/src/main/res/values/styles.xml").read_text(encoding="utf-8"))
+check("ForgeHouse-inspired black foundation", "0xFF0A0A0A" in theme)
+check("Violet accent matches source design", "0xFF7C4DFF" in theme and "0xFFB9A2FF" in theme)
+check("liquid ambient Canvas background", "PingAmbientBackdrop" in theme and "drawCircle" in theme and "radialGradient" in theme)
+check("reusable translucent glass component", "fun Modifier.pingGlass" in theme and "Color.White.copy(alpha = 0.095f)" in theme)
+check("Android system bars match black theme", "#0A0A0A" in (ROOT / "app/src/main/res/values/styles.xml").read_text(encoding="utf-8"))
+
+auth_callback = (ROOT / "app/src/main/java/com/voidphantoms/ping/data/PingAuthCallback.kt").read_text(encoding="utf-8")
+check("auth callback uses registered Ping scheme", "com.voidphantoms.ping://auth-callback" in auth_callback)
+check("auth callback validates tokens before session restore", "completeAuthCallback" in (ROOT / "app/src/main/java/com/voidphantoms/ping/data/PingBackend.kt").read_text(encoding="utf-8"))
+check("manifest registers auth callback deep link", "auth-callback" in (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8"))
+check("app source contains no ForgeHouse brand content", "forgehouse" not in "\n".join(x.read_text(encoding="utf-8") for x in (ROOT / "app/src/main/java").rglob("*.kt") if x.name != "PingTheme.kt").lower())
 
 backend = (ROOT / "app/src/main/java/com/voidphantoms/ping/data/PingBackend.kt").read_text(encoding="utf-8")
 for feature, pattern in [
@@ -104,6 +112,7 @@ check("no empty send handler stub", "TODO" not in chat and "sendCurrentMessage" 
 
 workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
 check("workflow has manual trigger", "workflow_dispatch:" in workflow)
+check("workflow uses current Android SDK setup action", "android-actions/setup-android@v4" in workflow)
 check("workflow builds debug APK", "assembleDebug" in workflow)
 check("workflow uploads artifact", "actions/upload-artifact@v4" in workflow)
 check("workflow does not request secret service key", "SERVICE_ROLE" not in workflow.upper())

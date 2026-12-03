@@ -1,18 +1,21 @@
-# Ping 1.1.0 validation status
+# Ping 1.2.0 validation status
 
-## Checks completed in this source-preparation environment
+## Passed in this preparation environment
 
-- Project-specific static integrity checks are run by `scripts/verify_project.py`.
-- Android manifest and resource XML files are parsed by the validation script.
-- The supplied logo is verified as a 1254 × 1254 RGBA PNG and embedded unchanged.
-- The GitHub Actions workflow YAML is checked by the source-validation process.
-- The current palette is defined in `PingTheme.kt` and Android system bars/launcher background use the same graphite base.
+- Combined project package was assembled from the uploaded Ping source and the REA reliability patch.
+- `python scripts/verify_project.py`: **80/80 static checks passed**.
+- The Android manifest parses as XML; required deep-link scheme and launcher declaration are present.
+- The supplied Ping logo remains a valid 1254 × 1254 PNG and is retained unchanged.
+- The Android build workflow uses `android-actions/setup-android@v4`, verifies the project, runs `testDebugUnitTest assembleDebug`, and uploads the debug APK.
+- The auth callback pure-JVM parser smoke checks were run during patch preparation; dedicated JUnit regression tests are included in the project.
+- The REA analysis workflow is included as a separate, read-only static-analysis lane.
 
-## Checks not completed here
+## Not passed / still requires GitHub Actions or real devices
 
-- A native Android Gradle build was not run here because this environment has no Android SDK and no Gradle installation.
-- The Supabase migration has not been applied to a live project in this environment.
-- Two-device registration, messaging, private image access and Realtime behaviour have not been tested on live devices.
-- No independent security review or penetration test has been performed.
+- This container has no Gradle installation or Android SDK/ADB. The exact 1.2.0 merged UI source has not been compiled into an APK here.
+- The exact 1.2.0 Android unit-test suite has not been run here. GitHub Actions must report success after this snapshot is applied.
+- No live Supabase two-account/two-device messaging, image upload, read marker, block isolation or reconnect test was run here.
+- No on-device performance, battery, contrast, TalkBack, font-scaling, tablet or landscape review was run here.
+- No independent security assessment, penetration test, or end-to-end encryption review has been completed.
 
-A green GitHub Actions build confirms the configured source compiles and its unit tests pass. It does not, by itself, prove the live backend has been set up or two-device messaging has been verified. Complete the tests in `README.md` and the release gates in `docs/RELEASE_READINESS.md` before sharing the app.
+A prior green build of an earlier revision does not establish that this revised 1.2.0 source compiles. Run the included GitHub Actions workflow on this exact snapshot before installing it or treating it as a release candidate.

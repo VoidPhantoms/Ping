@@ -1,8 +1,8 @@
 # Ping — native Android messenger
 
-**Current source revision: 1.1.0 (beta candidate).** This is a backend-connected Android messaging MVP, not a fully production-ready commercial messenger. It needs a configured Supabase project and a successful GitHub Actions build before installation.
+**Current source revision: 1.2.0 (visual redesign + reliability patch).** This is a backend-connected Android messaging MVP, not a fully production-ready commercial messenger. It needs a configured Supabase project and a successful GitHub Actions build before installation.
 
-The interface now follows the **After Hours** design system: warm graphite surfaces, warm-white typography, mineral periwinkle as a restrained primary accent, and sea-glass teal for secondary/live states. The supplied logo remains the expressive colourful brand asset; the rest of the app avoids competing neon gradients. See `docs/DESIGN_SYSTEM.md`.
+The interface now follows **Violet Liquid Glass**, adapted from the user's ForgeHouse-Gym website without importing its gym theme: near-black canvas, white/grey typography, violet accent, slow liquid ambience, translucent glass panels and pill controls. Ping's original logo and messaging-first layout are preserved. See `docs/DESIGN_SYSTEM.md`.
 
 Ping is a native Android messaging app built with Kotlin and Jetpack Compose. It uses the supplied Ping artwork as the in-app identity and launcher artwork. The source targets Android 8.0 (API 26) and later, and is designed to build as a debug APK through GitHub Actions.
 
@@ -21,7 +21,7 @@ Ping is a native Android messaging app built with Kotlin and Jetpack Compose. It
 - Delete your own messages (shown as a deleted-message marker).
 - Block another account; blocked pairs cannot start a new direct chat or send into their shared conversations.
 - Session credentials encrypted on-device using Android Keystore AES-GCM.
-- Animated message entry, typing dots, send-button pulse, and the restrained After Hours graphite/periwinkle/sea-glass visual system.
+- Animated message entry, typing dots, send-button pulse, and the Violet Liquid Glass visual system inspired by the visual language of the user's own ForgeHouse site.
 
 This is a real backend-connected messaging MVP, not the sample-data-only SendingMe prototype. It still is **not a WhatsApp-equivalent finished commercial product**. The current release does not include end-to-end encryption, background push notifications, voice/video calls, voice notes, multi-device session management, or an offline outbox. Realtime updates are active while the app is open; a closed/backgrounded app will not receive a push notification in this revision.
 
