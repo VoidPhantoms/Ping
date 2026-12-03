@@ -9,13 +9,14 @@ permissions:
 
 jobs:
   extract:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout current branch
+      - name: Checkout main
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -35,9 +36,7 @@ jobs:
           temp = Path("_ping_extract")
 
           if not archive.is_file():
-              raise SystemExit(
-                  "ZIP not found. Check its filename and location."
-              )
+              raise SystemExit("Remediation ZIP not found.")
 
           if temp.exists():
               shutil.rmtree(temp)
@@ -45,15 +44,14 @@ jobs:
 
           with zipfile.ZipFile(archive) as z:
               for item in z.infolist():
-                  name = item.filename
-                  target = (temp / name).resolve()
+                  target = (temp / item.filename).resolve()
 
                   if not target.is_relative_to(temp.resolve()):
-                      raise SystemExit("Unsafe ZIP path detected.")
+                      raise SystemExit("Unsafe ZIP path.")
 
                   mode = item.external_attr >> 16
                   if stat.S_ISLNK(mode):
-                      raise SystemExit("ZIP contains a symbolic link.")
+                      raise SystemExit("Symbolic link rejected.")
 
                   if item.is_dir():
                       target.mkdir(parents=True, exist_ok=True)
@@ -74,7 +72,12 @@ jobs:
               source = entries[0]
 
           for item in source.iterdir():
-              if item.name in {".git", "Ping-2.2-approved-remediation.zip"}:
+              # Preserve existing GitHub Actions workflows.
+              if item.name in {
+                  ".git",
+                  ".github",
+                  "Ping-2.2-approved-remediation.zip"
+              }:
                   continue
 
               destination = Path(item.name)
@@ -89,10 +92,11 @@ jobs:
           shutil.rmtree(temp)
           archive.unlink()
 
-          print("Extraction completed.")
+          print("Project extraction completed.")
           PY
 
-      - name: Commit extracted project to this branch
+      - name: Commit extracted source to main
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -105,4 +109,4 @@ jobs:
           fi
 
           git commit -m "Extract approved Ping remediation source"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git push origin HEAD:main
