@@ -1,0 +1,48 @@
+
+name: Import Ping 1.2.0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract and replace Ping source
+        run: |
+          set -euo pipefail
+
+          ZIP="Ping_Android_1.2.0_Violet_Liquid_Glass.zip"
+          test -f "$ZIP"
+
+          mkdir -p /tmp/ping-v12
+          unzip -q "$ZIP" -d /tmp/ping-v12
+
+          SRC="/tmp/ping-v12/Ping_Android_1.2.0_Violet_Liquid_Glass"
+          test -f "$SRC/settings.gradle.kts"
+
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude="$ZIP" \
+            "$SRC/" ./
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes to import"
+            exit 0
+          fi
+
+          git commit -m "Upgrade Ping to 1.2.0 Violet Liquid Glass"
+          git push
