@@ -19,6 +19,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
     env:
       PING_SUPABASE_URL: ${{ secrets.PING_SUPABASE_URL }}
       PING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PING_SUPABASE_PUBLISHABLE_KEY }}
@@ -26,6 +27,11 @@ jobs:
     steps:
       - name: Check out Ping
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -45,7 +51,7 @@ jobs:
           gradle-version: '8.13'
 
       - name: Verify source package
-        run: python3 scripts/verify_project.py
+        run: python scripts/verify_project.py
 
       - name: Run unit tests and assemble debug APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
