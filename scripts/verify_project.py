@@ -70,7 +70,11 @@ realtime = (ROOT / "app/src/main/java/com/voidphantoms/ping/data/PingRealtime.kt
 check("Realtime channel join carries both refs", '"join_ref", joinRef' in realtime and '"join_ref", join)' in realtime)
 check("Realtime token refresh event is supported", '"event", "access_token"' in realtime and "refreshAccessToken" in realtime)
 check("Realtime reconnect backoff resets only after channel join", "retrySeconds = 1" in realtime and 'payload?.optString("status") == "ok"' in realtime)
-check("stable AndroidX Lifecycle version", "lifecycle-runtime-ktx:2.11.1" in (ROOT / "app/build.gradle.kts").read_text())
+check(
+    "stable AndroidX Lifecycle version",
+    "lifecycle-runtime-ktx:2.10.0" in
+    (ROOT / "app/build.gradle.kts").read_text()
+)
 theme = (ROOT / "app/src/main/java/com/voidphantoms/ping/ui/PingTheme.kt").read_text(encoding="utf-8")
 check("After Hours graphite palette", "0xFF0E1112" in theme and "0xFF171C1E" in theme)
 check("restrained periwinkle and sea-glass accents", "0xFF929BD2" in theme and "0xFF78AEB2" in theme)
