@@ -1,0 +1,108 @@
+
+name: Extract Ping Remediation ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Extract project safely
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          import stat
+          import zipfile
+
+          archive = Path("Ping-2.2-approved-remediation.zip")
+          temp = Path("_ping_extract")
+
+          if not archive.is_file():
+              raise SystemExit(
+                  "ZIP not found. Check its filename and location."
+              )
+
+          if temp.exists():
+              shutil.rmtree(temp)
+          temp.mkdir()
+
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  name = item.filename
+                  target = (temp / name).resolve()
+
+                  if not target.is_relative_to(temp.resolve()):
+                      raise SystemExit("Unsafe ZIP path detected.")
+
+                  mode = item.external_attr >> 16
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit("ZIP contains a symbolic link.")
+
+                  if item.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                  else:
+                      target.parent.mkdir(
+                          parents=True, exist_ok=True
+                      )
+                      with z.open(item) as src, target.open("wb") as dst:
+                          shutil.copyfileobj(src, dst)
+
+          entries = [
+              p for p in temp.iterdir()
+              if p.name != "__MACOSX"
+          ]
+
+          source = temp
+          if len(entries) == 1 and entries[0].is_dir():
+              source = entries[0]
+
+          for item in source.iterdir():
+              if item.name in {".git", "Ping-2.2-approved-remediation.zip"}:
+                  continue
+
+              destination = Path(item.name)
+
+              if item.is_dir():
+                  shutil.copytree(
+                      item, destination, dirs_exist_ok=True
+                  )
+              else:
+                  shutil.copy2(item, destination)
+
+          shutil.rmtree(temp)
+          archive.unlink()
+
+          print("Extraction completed.")
+          PY
+
+      - name: Commit extracted project to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Extract approved Ping remediation source"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
