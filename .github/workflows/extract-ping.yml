@@ -27,7 +27,11 @@ jobs:
           mkdir -p /tmp/ping-source
           unzip -q "$ZIP" -d /tmp/ping-source
 
-          cp -R /tmp/ping-source/. .
+                    for item in /tmp/ping-source/* /tmp/ping-source/.[!.]*; do
+            [ -e "$item" ] || continue
+            [ "$(basename "$item")" = ".github" ] && continue
+            cp -R "$item" .
+          done
 
       - name: Commit extracted project
         run: |
