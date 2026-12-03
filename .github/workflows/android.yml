@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    name: Verify, test and build Ping APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -25,50 +26,140 @@ jobs:
       PING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PING_SUPABASE_PUBLISHABLE_KEY }}
 
     steps:
+      # 1. Get the latest source from the selected branch.
       - name: Check out Ping
         uses: actions/checkout@v4
 
+      # 2. Python is required by the project verifier.
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: "3.x"
 
+      # 3. Configure Java for the Android Gradle build.
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
+      # 4. Install current Android SDK command-line tools.
+      # Explicitly request platform-tools, not the deprecated "tools" package.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools"
 
+      # 5. Install the Android platform and build tools required by Ping.
       - name: Install Android API 36
-        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+        shell: bash
+        run: |
+          set -euo pipefail
 
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      # 6. Install Gradle 8.13.
       - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          gradle-version: "8.13"
 
+      # 7. Configure Firebase only when the optional GitHub secret exists.
+      # The JSON file is generated on the runner and is never committed.
+      - name: Configure optional Firebase
+        shell: bash
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            umask 077
+
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" \
+              | base64 --decode > app/google-services.json
+
+            python - <<'PY'
+          import json
+          from pathlib import Path
+
+          config_path = Path("app/google-services.json")
+
+          with config_path.open(encoding="utf-8") as config_file:
+              config = json.load(config_file)
+
+          if not isinstance(config, dict):
+              raise SystemExit("Firebase configuration must be a JSON object.")
+
+          if not isinstance(config.get("project_info"), dict):
+              raise SystemExit("Firebase configuration is missing project_info.")
+
+          if not isinstance(config.get("client"), list) or not config["client"]:
+              raise SystemExit("Firebase configuration is missing client entries.")
+
+          print("Firebase configuration validated.")
+          PY
+
+          else
+            echo "Firebase secret not configured; continuing without Firebase configuration."
+          fi
+
+      # 8. Run all project static integrity checks.
       - name: Verify source package
         run: python scripts/verify_project.py
 
+      # 9. Run unit tests and compile the debug APK.
       - name: Run unit tests and assemble debug APK
-        run: gradle --no-daemon clean testDebugUnitTest assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
 
+          gradle --no-daemon \
+            clean \
+            :app:testDebugUnitTest \
+            :app:assembleDebug \
+            --stacktrace
+
+      # 10. Verify that the generated APK is a valid Android package.
       - name: Verify APK output
         shell: bash
         run: |
           set -euo pipefail
+
           APK="app/build/outputs/apk/debug/app-debug.apk"
+
           test -s "$APK"
-          unzip -l "$APK" | grep -E 'classes.dex|AndroidManifest.xml|res/' | sed -n '1,20p'
+
+          python - "$APK" <<'PY'
+          import sys
+          import zipfile
+
+          apk_path = sys.argv[1]
+
+          with zipfile.ZipFile(apk_path) as apk:
+              names = set(apk.namelist())
+
+              if "AndroidManifest.xml" not in names:
+                  raise SystemExit("APK is missing AndroidManifest.xml")
+
+              if not any(
+                  name.startswith("classes") and name.endswith(".dex")
+                  for name in names
+              ):
+                  raise SystemExit("APK is missing DEX bytecode")
+
+              print(f"APK archive verified: {len(names)} entries.")
+          PY
+
           file "$APK"
 
+      # 11. Upload the APK as a downloadable GitHub Actions artifact.
       - name: Upload Ping debug APK
         uses: actions/upload-artifact@v4
         with:
           name: ping-android-debug
-          if-no-files-found: error
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 14
