@@ -25,4 +25,17 @@ class InputRulesTest {
         assertTrue(InputRules.isValidMessage(" hello "))
         assertFalse(InputRules.isValidMessage("x".repeat(4001)))
     }
+    @Test fun attachmentFormatsAreRestrictedToThePrivateBucketAllowList() {
+        assertTrue(InputRules.isAllowedAttachmentMime("application/pdf"))
+        assertTrue(InputRules.isAllowedAttachmentMime("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+        assertFalse(InputRules.isAllowedAttachmentMime("application/x-executable"))
+        assertFalse(InputRules.isAllowedAttachmentMime("image/gif"))
+    }
+    @Test fun attachmentTypesAreDerivedFromMime() {
+        assertEquals("image", InputRules.attachmentType("image/jpeg"))
+        assertEquals("audio", InputRules.attachmentType("audio/mp4"))
+        assertEquals("video", InputRules.attachmentType("video/webm"))
+        assertEquals("file", InputRules.attachmentType("application/pdf"))
+        assertEquals(25 * 1024 * 1024, InputRules.MAX_ATTACHMENT_BYTES)
+    }
 }

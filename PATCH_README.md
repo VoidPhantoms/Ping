@@ -1,51 +1,48 @@
-# Ping 1.2.0 — complete source package
+# Ping 2.1 — upgrade package for the existing Ping app
 
-This folder is a complete project snapshot for `VoidPhantoms/Ping`, not a small overlay patch. It merges the original source, the REA reliability patch, the latest Android build settings, and the ForgeHouse-inspired native UI redesign.
+This is an in-place upgrade of the existing `VoidPhantoms/Ping` Android application. It is not a new or replacement app.
 
-## Included
+## Preserved identity
 
-- Full Kotlin / Jetpack Compose app source and existing Supabase migration.
-- Violet Liquid Glass design system: black background, violet liquid ambience, translucent glass components, pill controls, and updated chat bubbles.
-- Supabase Realtime URL repair and auth-confirmation deep-link handling.
-- Regression unit tests for Realtime URL creation and the auth callback parser.
-- Android build workflow and separate optional REA/JADX APK-analysis workflow.
-- Engineering audit, design notes and QA checklist.
+- Android application ID: `com.voidphantoms.ping`
+- Existing Ping logo and brand name
+- Existing Supabase project and database foundation
+- Kotlin + Jetpack Compose Android architecture
 
-## Important visual boundary
+## Added in this source snapshot
 
-Only the visual language from the user's own ForgeHouse website is adapted. Ping is not a gym app: no ForgeHouse logo, gym copy, trainers, classes, pricing, photographs or fitness sections are included. The original Ping logo is kept unchanged. The desktop WebGL liquid shader is approximated with a low-detail native Compose Canvas background, rather than embedding the website's JavaScript in Android.
+- Replies, cross-chat forwarding, message editing, soft deletion and pinning.
+- Emoji reactions, saved messages and message search.
+- Private image, PDF, office document, audio and video attachments up to 25 MB; AAC/M4A voice-note recording.
+- 24-hour text/photo status updates with shared-chat visibility.
+- Encrypted offline text/media/edit/reaction outbox with WorkManager retry and stable media retry IDs.
+- Group member list, rename, add/remove, admin promotion/demotion, ownership transfer and leave-group action.
+- Rate-limited abuse reports, reporter-private report access and report-sender action in group chats.
+- JSON account export and server-side account deletion with recent-sign-in and email confirmation.
+- Status cleanup Edge Function and a documented Supabase Cron/Vault schedule.
+- Optional Firebase Cloud Messaging client and Supabase Edge Function sender.
 
-## Supabase setting
+## Apply the migrations to the existing Supabase project
 
-In the Ping Supabase project, add this exact value under **Authentication → URL Configuration → Redirect URLs**:
+Do not reset or drop existing tables. On the existing Ping project where the core and 2.0 migrations have already been applied, run only:
 
-```text
-com.voidphantoms.ping://auth-callback
-```
+`supabase/migrations/202612030002_ping_account_groups.sql`
 
-The app sends it as the sign-up redirect target. Generate a new confirmation email after adding it; old links that already point to `localhost:3000` retain the old redirect.
+Deploy `supabase/functions/ping-delete-account` and `supabase/functions/ping-cleanup-status`. Install the documented `pg_cron`/`pg_net`/Vault schedule to enable physical deletion of expired status media. Until deployment/scheduling is performed, the source code alone does not activate those server features.
 
-Use only the Supabase root Project URL and its publishable key as the repository Actions secrets:
+## Validation
 
-- `PING_SUPABASE_URL`
-- `PING_SUPABASE_PUBLISHABLE_KEY`
+`python scripts/verify_project.py` performs source/static integrity checks. A Kotlin compiler syntax pass reported no parser diagnostics, but the compiler lacked Android/Compose dependencies. This environment has no Gradle installation, Android SDK, ADB, PostgreSQL or connected Supabase project. Thus no APK build, Android unit-test run, SQL execution, Edge Function deployment or live backend test is claimed.
 
-Never place the service-role/secret key or database password in the Android app or GitHub source.
+## Not included / not claimed
 
-## Build
+- Signal Protocol end-to-end encryption and multi-device cryptographic identity/key lifecycle.
+- Voice/video calling and call signaling/relay infrastructure.
+- A dedicated moderation console, independent security audit, privacy/legal review or production SLA.
 
-The included `.github/workflows/android.yml` builds the debug APK with Java 17, Android API 36 and Gradle 8.13. The included `scripts/verify_project.py` performs source/static integrity checks. GitHub Actions must run `testDebugUnitTest` and `assembleDebug` on this 1.2.0 revision before installation.
+These must not be represented as implemented. See `docs/RELEASE_READINESS.md` and `docs/SECURITY_AND_LIMITS.md` for feature boundaries.
 
-After a successful build on `main`, `.github/workflows/ping-rea-analysis.yml` performs a separate static APK review using the pinned REA/JADX toolchain and uploads Evidence as `ping-rea-static-analysis`.
 
-## Validation status
+## Ping 2.2 cloud calling addition
 
-- 80/80 source/static checks pass in this package.
-- XML manifest parsing and workflow YAML parsing pass.
-- The pure-JVM auth callback parser was smoke-tested during patch preparation.
-- This container has no Gradle installation or Android SDK/ADB. Therefore this exact 1.2.0 snapshot has **not** been built into an APK here and has **not** been tested on the Samsung device or in a two-device messaging session.
-- The private GitHub repo could not be read through the connected GitHub tool (404), so no commit was pushed. Apply this project snapshot to your private repository, run Actions, and install the newly built APK.
-
-## Release limitations
-
-This is still a beta messaging app, not a WhatsApp/Telegram replacement. End-to-end encryption, background push notifications, durable offline outbox, calls, voice notes, multi-device cryptographic keys, account export/deletion and release signing are not implemented or validated. TLS and Supabase RLS do not equal end-to-end encryption.
+This delivery adds the LiveKit-backed one-to-one/group voice/video source path, Supabase call-state migration, authenticated token function, optional call push, and deployment checklist. Signal Protocol E2EE and background/locked-screen calling remain unimplemented and are explicitly disclosed in `docs/FINAL_HANDOFF.md`.

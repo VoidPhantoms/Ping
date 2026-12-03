@@ -1,66 +1,59 @@
-# Ping — release readiness and feature boundary
+# Ping 2.2 — release readiness and feature boundary
 
-This document distinguishes code present in the current Android project from services that still need configuration or implementation. Do not describe a feature as complete merely because it appears in a screen or roadmap.
+## Existing features retained in this source snapshot
 
-## Implemented in this source revision
+- Supabase email/password authentication, profiles and username lookup.
+- Direct/group conversations and text/image/file/audio/video messages.
+- Realtime updates, typing/read/unread markers and REST reconciliation.
+- Replies, forwarding, edits, soft deletion, pinning, reactions, saved messages and search.
+- Voice-note recording and private attachments.
+- 24-hour text/photo statuses and cleanup Edge Function source.
+- Encrypted local outbox for text/media/edits/reactions with WorkManager retries.
+- Group member/admin/owner operations, abuse-report RPC, JSON export and account deletion support.
+- Android Keystore session storage, private Supabase Storage and optional FCM integration.
 
-- Email/password signup and signin using Supabase Auth.
-- User profiles and exact username lookup through a restricted database function.
-- One-to-one direct conversations and group conversations.
-- Persistent text messages in Supabase Postgres.
-- Private image upload and temporary signed image retrieval.
-- Realtime message updates while the app is active, with REST refresh recovery.
-- Typing indicators using a private realtime topic and a short-lived database fallback.
-- Read markers and unread counters.
-- Soft-delete of a user's own message.
-- User blocking with database-side restrictions on new direct chats and message inserts.
-- Encrypted local Auth session tokens using Android Keystore AES-GCM.
-- Message entrance, typing-dot and send-button feedback animations.
-- A restrained graphite / mineral-periwinkle / sea-glass visual system using the supplied Ping logo.
+## Added in Ping 2.2 source
 
-## Configuration required before a live test
+- One-to-one voice calls.
+- Group voice calls.
+- One-to-one video calls.
+- Group video calls with multiple video-track rendering.
+- Authenticated call invitation/accept/decline/leave RPCs with participant-scoped RLS.
+- LiveKit token Edge Function that checks the user's accepted participant row under RLS before signing a short-lived, room-scoped credential.
+- Optional incoming call notification through the existing FCM webhook path.
 
-1. Create a Supabase project.
-2. Apply `supabase/migrations/202612020001_ping_core.sql` as the project owner.
-3. Configure the email provider and confirmation behaviour.
-4. Add only the project URL and publishable key as GitHub Actions secrets (or local build properties).
-5. Build the APK and test with two distinct accounts on two devices.
+These are integrated source paths, not yet validated live features. See `docs/CALLS_AND_DEPLOYMENT.md` for required project setup and current call limitations.
 
-The SQL migration has not been applied to a live backend by this project package. Two-device messaging has not been verified here. A green Android build only proves compilation and unit tests, not that the backend has been deployed correctly.
+## Requires owner configuration / deployment
 
-## Not implemented in this revision
+- Apply `202612030003_ping_calls.sql` after the existing core, feature and group/account migrations.
+- Create a LiveKit Cloud project and set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` as Supabase Edge Function secrets.
+- Deploy `ping-call-token`. It uses Supabase JWT verification and must never expose the LiveKit API secret.
+- For FCM, configure Firebase, deploy `ping-push`, set its service-account/webhook secrets, and create both messages INSERT and ping_calls INSERT webhooks.
+- Existing account deletion and status cleanup Edge Functions still require deployment; status cleanup still requires its Cron/Vault schedule.
+- Add existing Supabase URL and publishable key as the current GitHub Actions secrets to build the APK.
 
-- End-to-end encryption. Current message bodies are readable by the Supabase project/database operator. HTTPS/WSS protects transport only.
-- Background push notifications or notification routing.
-- Offline message outbox and durable local message cache.
-- Voice notes, document/video attachments, or media playback.
-- One-to-one or group voice/video calling.
-- Stories/status updates.
-- Message edit, reply/thread, reactions, forwarding, pinning, disappearing messages, or scheduled messages.
-- Multi-device session/key management, encrypted key backup, or account recovery beyond Supabase Auth's configured flow.
-- User reporting, spam controls, rate-limits, moderation dashboard, data export and account deletion workflows.
-- Production monitoring, backups, an uptime SLA, penetration testing, privacy-policy and terms review.
+## Not implemented / not claimed
 
-## Why the full feature set cannot be promised as permanently free
+- Signal Protocol E2EE, identity keys, signed/one-time prekeys, Double Ratchet sessions, key verification, encrypted media/reactions and secure multi-device recovery.
+- Background/locked-screen calling foreground service, stale-call/participant heartbeat cleanup, and automatic renewal of the 20-minute LiveKit participant token.
+- Dedicated moderation console, legal/privacy review and independent anti-abuse operations.
+- Independent penetration test, cryptographic review, accessibility/performance test or production SLA.
 
-The current Supabase Free plan is suitable for a small beta, not a guaranteed always-on public service. Its published quotas include 500 MB database size, 1 GB file storage, 5 GB egress and 50,000 monthly active users; free projects can pause after one week of inactivity. Quotas and plan terms can change. Review the official pricing page before inviting users: https://supabase.com/pricing.
+The official Signal `libsignal` codebase is AGPL-3.0 and states that external use outside Signal is unsupported. A deliberate licensing and native toolchain decision is required before integration. A homemade encryption feature must not be presented as Signal Protocol E2EE.
 
-Firebase Cloud Messaging is listed as no-cost, and can be added for background notifications. It still needs a Firebase project and server-side credentials. Those credentials must stay in a trusted server function, never in the Android APK: https://firebase.google.com/pricing.
+## Verification gates
 
-Voice/video calls use ICE connectivity. STUN helps peers discover candidate network addresses, but some networks require TURN to relay the media. A TURN relay consumes bandwidth and needs a maintained server; a STUN-only implementation cannot promise calls across all mobile networks. References: https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Protocols and https://developers.cloudflare.com/realtime/turn/what-is-turn/.
+A successful static check proves only that expected files and code patterns are present. A successful Gradle task proves compilation/unit tests only. Neither proves deployed SQL correctness, notification delivery, audio/video reliability, security isolation or E2EE.
 
-End-to-end encryption must use a maintained, reviewed protocol implementation and correct device/key lifecycle. It must not be improvised using a homemade AES key exchange. Matrix's Rust SDK includes E2EE support, and Signal publishes libsignal, but either integration is a substantial architecture change that needs compatibility work, key verification/recovery design, test vectors and independent review. References: https://matrixdocs.github.io/docs/sdks/matrix-rust-sdk and https://github.com/signalapp/libsignal.
+Before a release candidate:
 
-## Recommended release order
-
-1. Finish and pass backend integration tests and two-device real-network tests.
-2. Add a durable local message outbox with encrypted local persistence and retry semantics.
-3. Add FCM device registration and a server-side push sender.
-4. Add voice notes and general media lifecycle rules (size limits, MIME validation, cleanup and private URLs).
-5. Choose and integrate a supported E2EE protocol; perform an external protocol/security review before claiming E2EE.
-6. Add calls only after selecting and budgeting for TURN/SFU infrastructure and testing on restrictive carrier networks.
-7. Add moderation/reporting, account deletion/export, backup, monitoring, privacy notice and release signing.
-
-## Release language
-
-Until the omitted features and release checks are complete, describe this build as a **backend-connected messaging MVP / beta**, not a complete secure commercial messenger. Do not claim Signal-level security, guaranteed delivery, offline delivery, or universal call reliability.
+1. Run `python scripts/verify_project.py`.
+2. Run `gradle --no-daemon clean testDebugUnitTest assembleDebug` using JDK 17 and Android SDK 36.
+3. Apply all required migrations to staging and test database permissions with at least two independent accounts.
+4. Test direct voice/video and group voice/video calls on physical devices and separate networks.
+5. Test denied permissions, decline/leave behavior, network switching, token expiry and call end cleanup.
+6. Test offline text/media/edit/reaction retries after process death and device restart.
+7. Test group role boundaries, report rate limits, JSON export, account deletion, FCM and scheduled status cleanup.
+8. Test on phones and tablets; inspect battery use, accessibility, performance and logs.
+9. Do not describe Ping as Signal E2EE or production-ready until the relevant implementation is completed and independently validated.

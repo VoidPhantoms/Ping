@@ -7,6 +7,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Firebase Cloud Messaging stays optional until a project-specific google-services.json is added.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -22,8 +25,8 @@ android {
         applicationId = "com.voidphantoms.ping"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "2.2.0"
         buildConfigField("String", "SUPABASE_URL", "\"${setting("PING_SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${setting("PING_SUPABASE_PUBLISHABLE_KEY")}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -70,13 +73,22 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
 
+    // LiveKit WebRTC media transport: P2P-capable 1:1 and SFU-routed group calls.
+    implementation("io.livekit:livekit-android:2.31.0")
+    implementation("io.livekit:livekit-android-compose-components:2.4.2")
+
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

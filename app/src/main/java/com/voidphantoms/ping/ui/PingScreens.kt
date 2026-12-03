@@ -1,6 +1,19 @@
 package com.voidphantoms.ping.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -23,15 +36,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.PeopleAlt
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,15 +66,22 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.voidphantoms.ping.R
 import com.voidphantoms.ping.data.InputRules
 import com.voidphantoms.ping.data.PingBackend
 import com.voidphantoms.ping.data.PingConversation
 import com.voidphantoms.ping.data.PingProfile
 import com.voidphantoms.ping.data.PingSession
+import com.voidphantoms.ping.data.PingSearchResult
+import com.voidphantoms.ping.data.PingStatus
+import com.voidphantoms.ping.data.PingSavedMessage
+import com.voidphantoms.ping.data.PingPushRegistration
+import com.voidphantoms.ping.data.PingMessageSyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -193,7 +217,7 @@ fun PingInput(
     )
 }
 
-private enum class PingTab(val label: String) { Chats("Chats"), People("People"), You("You") }
+private enum class PingTab(val label: String) { Chats("Chats"), People("People"), Updates("Updates"), You("You") }
 
 @Composable
 fun PingShell(
@@ -201,10 +225,14 @@ fun PingShell(
     session: PingSession,
     initialProfile: PingProfile,
     onSignedOut: () -> Unit,
-    onProfileChanged: (PingProfile) -> Unit
+    onProfileChanged: (PingProfile) -> Unit,
+    notificationConversationId: String? = null,
+    onNotificationHandled: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var profile by remember(initialProfile.id) { mutableStateOf(initialProfile) }
     var tab by remember { mutableStateOf(PingTab.Chats) }
     var activeConversation by remember { mutableStateOf<PingConversation?>(null) }
@@ -222,11 +250,30 @@ fun PingShell(
         } finally { refreshing = false }
     }
 
-    LaunchedEffect(session.userId) {
-        refreshInbox()
-        while (true) {
-            delay(12_000)
-            runCatching { refreshInbox() }
+    LaunchedEffect(notificationConversationId, conversations) {
+        val requestedId = notificationConversationId ?: return@LaunchedEffect
+        val target = conversations.firstOrNull { it.conversationId == requestedId }
+        if (target != null) {
+            activeConversation = target
+            onNotificationHandled()
+        }
+    }
+
+    LaunchedEffect(session.userId, lifecycleOwner) {
+        PingPushRegistration.ensureNotificationChannel(context)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PingPushRegistration.registerIfConfigured(context, backend)
+        PingMessageSyncWorker.enqueue(context)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            refreshInbox()
+            while (isActive) {
+                delay(12_000)
+                runCatching { refreshInbox() }
+            }
         }
     }
 
@@ -277,18 +324,27 @@ fun PingShell(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
                         PingTab.Chats -> InboxScreen(
+                            backend = backend,
                             conversations = conversations,
                             refreshing = refreshing,
                             error = inboxError,
                             onRefresh = { scope.launch { refreshInbox() } },
                             onNewChat = { tab = PingTab.People },
-                            onOpenChat = { activeConversation = it }
+                            onOpenChat = { activeConversation = it },
+                            onOpenSearchResult = { result ->
+                                scope.launch {
+                                    val target = conversations.firstOrNull { it.conversationId == result.conversationId }
+                                        ?: withContext(Dispatchers.IO) { backend.listConversations().firstOrNull { it.conversationId == result.conversationId } }
+                                    if (target != null) activeConversation = target
+                                }
+                            }
                         )
                         PingTab.People -> PeopleScreen(
                             backend = backend,
                             onOpenPerson = { person -> scope.launch { openPerson(person) } },
                             onCreateGroup = { name, ids -> scope.launch { createGroup(name, ids) } }
                         )
+                        PingTab.Updates -> UpdatesScreen(backend = backend, currentUserId = session.userId)
                         PingTab.You -> ProfileScreen(
                             backend = backend,
                             profile = profile,
@@ -298,7 +354,14 @@ fun PingShell(
                                 onProfileChanged(updated)
                                 Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
                             },
-                            onSignOut = onSignedOut
+                            onSignOut = onSignedOut,
+                            onOpenConversation = { conversationId ->
+                                scope.launch {
+                                    val target = conversations.firstOrNull { it.conversationId == conversationId }
+                                        ?: withContext(Dispatchers.IO) { backend.listConversations().firstOrNull { it.conversationId == conversationId } }
+                                    if (target != null) activeConversation = target
+                                }
+                            }
                         )
                     }
                 }
@@ -311,14 +374,30 @@ fun PingShell(
 
 @Composable
 private fun InboxScreen(
+    backend: PingBackend,
     conversations: List<PingConversation>,
     refreshing: Boolean,
     error: String?,
     onRefresh: () -> Unit,
     onNewChat: () -> Unit,
-    onOpenChat: (PingConversation) -> Unit
+    onOpenChat: (PingConversation) -> Unit,
+    onOpenSearchResult: (PingSearchResult) -> Unit
 ) {
     var filter by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<PingSearchResult>>(emptyList()) }
+    var searchingMessages by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(filter) {
+        if (filter.trim().length < 2) {
+            searchResults = emptyList(); searchError = null; searchingMessages = false
+        } else {
+            delay(350)
+            searchingMessages = true; searchError = null
+            try { searchResults = withContext(Dispatchers.IO) { backend.searchMessages(filter) } }
+            catch (e: Exception) { searchError = e.message ?: "Message search is unavailable." }
+            finally { searchingMessages = false }
+        }
+    }
     val visible = conversations.filter {
         it.name.contains(filter, true) || it.lastMessage.contains(filter, true)
     }
@@ -355,6 +434,29 @@ private fun InboxScreen(
                 unfocusedContainerColor = PingThemeColors.Surface
             )
         )
+        if (filter.trim().length >= 2) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("MESSAGE RESULTS", color = PingThemeColors.Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.4.sp)
+                Spacer(Modifier.weight(1f))
+                if (searchingMessages) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = PingThemeColors.Purple)
+            }
+            if (searchError != null) Text(searchError!!, Modifier.padding(horizontal = 22.dp), color = PingThemeColors.Coral, fontSize = 11.sp)
+            LazyColumn(Modifier.heightIn(max = 240.dp), contentPadding = PaddingValues(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(searchResults, key = { it.messageId }) { result ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PingThemeColors.Surface2)
+                        .clickable { onOpenSearchResult(result) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(result.conversationName, color = PingThemeColors.PurpleBright, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(result.body, color = PingThemeColors.Text, fontSize = 12.sp, maxLines = 2)
+                            Text("${result.senderName} · ${timeLabel(result.createdAt)}", color = PingThemeColors.Muted, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+            if (searchResults.isEmpty() && !searchingMessages && searchError == null) {
+                Text("No matching messages", Modifier.padding(horizontal = 22.dp), color = PingThemeColors.Muted, fontSize = 11.sp)
+            }
+        }
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("MESSAGES", color = PingThemeColors.Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.8.sp)
@@ -534,18 +636,151 @@ private fun PeopleScreen(
 }
 
 @Composable
+private fun UpdatesScreen(backend: PingBackend, currentUserId: String) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var statuses by remember { mutableStateOf<List<PingStatus>>(emptyList()) }
+    var statusText by remember { mutableStateOf("") }
+    var selectedImage by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val statusImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching { prepareStatusImage(context, uri) }
+                .onSuccess { selectedImage = it }
+                .onFailure { Toast.makeText(context, it.message ?: "Could not read image", Toast.LENGTH_LONG).show() }
+        }
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    suspend fun refresh() {
+        try { statuses = withContext(Dispatchers.IO) { backend.listStatuses() }; error = null }
+        catch (e: Exception) { error = e.message ?: "Could not load updates." }
+    }
+    LaunchedEffect(currentUserId) { refresh() }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Text("Updates", color = PingThemeColors.Text, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Short-lived status updates disappear after 24 hours.", color = PingThemeColors.Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp))
+        Column(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(24.dp)).padding(14.dp)) {
+            OutlinedTextField(
+                value = statusText, onValueChange = { statusText = it.take(500) },
+                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+                placeholder = { Text("Share a quick update…", color = PingThemeColors.Muted) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = PingThemeColors.Purple, unfocusedBorderColor = PingThemeColors.Border,
+                    focusedTextColor = PingThemeColors.Text, unfocusedTextColor = PingThemeColors.Text,
+                    focusedContainerColor = PingThemeColors.Surface, unfocusedContainerColor = PingThemeColors.Surface
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            if (selectedImage != null) {
+                Text("Photo attached · ready to share", color = PingThemeColors.Mint, fontSize = 11.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { statusImagePicker.launch("image/*") }, enabled = !busy) { Text(if (selectedImage == null) "Add photo" else "Change photo", color = PingThemeColors.PurpleBright) }
+                if (selectedImage != null) TextButton(onClick = { selectedImage = null }) { Text("Remove", color = PingThemeColors.Coral) }
+                Button(onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val image = selectedImage
+                                if (image != null) backend.uploadStatusImageAndPublish(image.first, image.second, "status.jpg", statusText)
+                                else backend.publishStatus(statusText)
+                            }
+                            statusText = ""; selectedImage = null; refresh()
+                        }
+                        catch (e: Exception) { Toast.makeText(context, e.message ?: "Could not publish update", Toast.LENGTH_LONG).show() }
+                        finally { busy = false }
+                    }
+                }, enabled = !busy && (statusText.isNotBlank() || selectedImage != null), shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = PingThemeColors.Purple)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), color = PingThemeColors.OnAccent, strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Send, null, tint = PingThemeColors.OnAccent)
+                    Spacer(Modifier.width(7.dp)); Text("Post update", color = PingThemeColors.OnAccent)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("RECENT UPDATES", color = PingThemeColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(8.dp))
+        if (error != null) Text(error!!, color = PingThemeColors.Coral, fontSize = 12.sp)
+        if (statuses.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("No updates yet. Share the first one.", color = PingThemeColors.Muted, fontSize = 13.sp)
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+                items(statuses, key = { it.id }) { status ->
+                    Column(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(20.dp), elevated = false).padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AvatarBadge(status.displayName, size = 34)
+                            Spacer(Modifier.width(9.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(status.displayName, color = PingThemeColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("@${status.username} · ${timeLabel(status.createdAt)}", color = PingThemeColors.Muted, fontSize = 10.sp)
+                            }
+                            if (status.userId == currentUserId) {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try { withContext(Dispatchers.IO) { backend.deleteStatus(status.id) }; refresh() }
+                                        catch (e: Exception) { Toast.makeText(context, e.message ?: "Could not delete update", Toast.LENGTH_LONG).show() }
+                                    }
+                                }) { Text("Delete", color = PingThemeColors.Coral, fontSize = 11.sp) }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (status.mediaPath != null) {
+                            val imageUrl by produceState<String?>(initialValue = null, key1 = status.mediaPath) {
+                                value = runCatching { withContext(Dispatchers.IO) { backend.signedAttachmentUrl(status.mediaPath) } }.getOrNull()
+                            }
+                            if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = "Status image",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(14.dp)))
+                        }
+                        if (status.body.isNotBlank()) Text(status.body, color = PingThemeColors.Text, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProfileScreen(
     backend: PingBackend,
     profile: PingProfile,
     email: String,
     onSaved: (PingProfile) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onOpenConversation: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var exportJson by remember { mutableStateOf<String?>(null) }
+    var dataBusy by remember { mutableStateOf(false) }
+    var dataMessage by remember { mutableStateOf<String?>(null) }
+    var showDeleteAccount by remember { mutableStateOf(false) }
+    var deleteEmail by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val payload = exportJson
+        if (uri != null && payload != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("Could not open the selected destination")
+            }.onSuccess { dataMessage = "Your Ping data export was saved." }
+                .onFailure { dataMessage = it.message ?: "Could not save the export." }
+        }
+        exportJson = null
+    }
     var display by remember(profile.id) { mutableStateOf(profile.displayName) }
     var about by remember(profile.id) { mutableStateOf(profile.about) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showSavedMessages by remember { mutableStateOf(false) }
+    var savedMessages by remember { mutableStateOf<List<PingSavedMessage>>(emptyList()) }
+    var savedLoading by remember { mutableStateOf(false) }
+    var savedError by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("You", color = PingThemeColors.PurpleBright, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
         Text("Make this space yours.", color = PingThemeColors.Muted, fontSize = 13.sp)
@@ -584,6 +819,49 @@ private fun ProfileScreen(
         ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = PingThemeColors.OnAccent, strokeWidth = 2.dp) else Text("Save profile", color = PingThemeColors.OnAccent, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(22.dp), elevated = false)
+            .clickable {
+                showSavedMessages = true
+                scope.launch {
+                    savedLoading = true; savedError = null
+                    try { savedMessages = withContext(Dispatchers.IO) { backend.listSavedMessages() } }
+                    catch (e: Exception) { savedError = e.message ?: "Could not load saved messages." }
+                    finally { savedLoading = false }
+                }
+            }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Star, null, tint = PingThemeColors.PurpleBright)
+            Spacer(Modifier.width(12.dp))
+            Text("Saved messages", color = PingThemeColors.Text, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("YOUR DATA", color = PingThemeColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(22.dp), elevated = false)
+            .clickable(enabled = !dataBusy) {
+                scope.launch {
+                    dataBusy = true; dataMessage = null
+                    try {
+                        exportJson = withContext(Dispatchers.IO) { backend.exportMyDataJson() }
+                        exportLauncher.launch("ping-data-export.json")
+                    } catch (e: Exception) { dataMessage = e.message ?: "Could not prepare your export." }
+                    finally { dataBusy = false }
+                }
+            }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.FileDownload, null, tint = PingThemeColors.PurpleBright)
+            Spacer(Modifier.width(12.dp))
+            Text("Export my data (JSON)", color = PingThemeColors.Text, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            if (dataBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = PingThemeColors.Purple)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (dataMessage != null) Text(dataMessage!!, color = PingThemeColors.Mint, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(22.dp), elevated = false)
+            .clickable(onClick = { showDeleteAccount = true }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.DeleteForever, null, tint = PingThemeColors.Coral)
+            Spacer(Modifier.width(12.dp))
+            Text("Delete my account", color = PingThemeColors.Coral, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().pingGlass(RoundedCornerShape(22.dp), elevated = false)
             .clickable(onClick = onSignOut).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Logout, null, tint = PingThemeColors.Coral)
             Spacer(Modifier.width(12.dp))
@@ -591,6 +869,68 @@ private fun ProfileScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text("Ping stores session tokens encrypted with Android Keystore. Messages use Supabase access controls and HTTPS; this build does not claim end-to-end encryption.", color = PingThemeColors.Muted, fontSize = 10.sp, lineHeight = 14.sp)
+    }
+    if (showDeleteAccount) {
+        AlertDialog(
+            onDismissRequest = { if (!dataBusy) showDeleteAccount = false },
+            title = { Text("Permanently delete your Ping account?", color = PingThemeColors.Text) },
+            text = {
+                Column {
+                    Text("This permanently removes your account, profile, authored messages, saved data and media owned by this account. This cannot be undone. For safety, sign in again within 15 minutes before confirming deletion.", color = PingThemeColors.Muted)
+                    Spacer(Modifier.height(12.dp))
+                    PingInput(deleteEmail, { deleteEmail = it }, "Type your account email to confirm")
+                    if (dataMessage != null) Text(dataMessage!!, color = PingThemeColors.Coral, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !dataBusy && deleteEmail.trim().equals(email, ignoreCase = true), onClick = {
+                    scope.launch {
+                        dataBusy = true; dataMessage = null
+                        try {
+                            withContext(Dispatchers.IO) { backend.deleteMyAccount(deleteEmail) }
+                            showDeleteAccount = false
+                            onSignOut()
+                        } catch (e: Exception) { dataMessage = e.message ?: "Account deletion failed." }
+                        finally { dataBusy = false }
+                    }
+                }) { Text(if (dataBusy) "Deleting…" else "Delete permanently", color = PingThemeColors.Coral) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteAccount = false }) { Text("Cancel") } },
+            containerColor = PingThemeColors.Surface2
+        )
+    }
+    if (showSavedMessages) {
+        AlertDialog(
+            onDismissRequest = { showSavedMessages = false },
+            title = { Text("Saved messages", color = PingThemeColors.Text) },
+            text = {
+                when {
+                    savedLoading -> Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = PingThemeColors.Purple)
+                    }
+                    savedError != null -> Text(savedError!!, color = PingThemeColors.Coral)
+                    savedMessages.isEmpty() -> Text("Messages you save from a chat will appear here.", color = PingThemeColors.Muted)
+                    else -> LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(savedMessages, key = { it.messageId }) { saved ->
+                            TextButton(
+                                onClick = { showSavedMessages = false; onOpenConversation(saved.conversationId) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        saved.body.ifBlank { when (saved.type) { "image" -> "Photo"; "audio" -> "Voice note"; "video" -> "Video"; else -> "Attachment" } },
+                                        color = PingThemeColors.Text, maxLines = 2
+                                    )
+                                    Text(timeLabel(saved.createdAt), color = PingThemeColors.Muted, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSavedMessages = false }) { Text("Close") } },
+            containerColor = PingThemeColors.Surface2
+        )
     }
 }
 
@@ -613,6 +953,7 @@ private fun PingBottomBar(tab: PingTab, onSelect: (PingTab) -> Unit) {
                 when (item) {
                     PingTab.Chats -> Icon(Icons.Default.ChatBubbleOutline, null, tint = if (selected) PingThemeColors.Purple else PingThemeColors.Muted)
                     PingTab.People -> Icon(Icons.Default.PeopleAlt, null, tint = if (selected) PingThemeColors.Purple else PingThemeColors.Muted)
+                    PingTab.Updates -> Icon(Icons.Default.AutoAwesome, null, tint = if (selected) PingThemeColors.Purple else PingThemeColors.Muted)
                     PingTab.You -> Icon(Icons.Default.Person, null, tint = if (selected) PingThemeColors.Purple else PingThemeColors.Muted)
                 }
                 Spacer(Modifier.height(3.dp))
@@ -631,3 +972,23 @@ private fun timeLabel(iso: String): String {
         else then.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM"))
     }.getOrDefault("")
 }
+
+private fun prepareStatusImage(context: android.content.Context, uri: Uri): Pair<ByteArray, String> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri).use { input -> BitmapFactory.decodeStream(input, null, bounds) }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Choose a valid image." }
+    val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 1800)
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = context.contentResolver.openInputStream(uri).use { input -> BitmapFactory.decodeStream(input, null, options) }
+        ?: throw IllegalArgumentException("Could not decode the selected image.")
+    val ratio = minOf(1f, 1800f / maxOf(bitmap.width, bitmap.height))
+    val resized = if (ratio < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1), (bitmap.height * ratio).toInt().coerceAtLeast(1), true) else bitmap
+    val output = ByteArrayOutputStream()
+    resized.compress(Bitmap.CompressFormat.JPEG, 84, output)
+    if (resized !== bitmap) resized.recycle()
+    bitmap.recycle()
+    val bytes = output.toByteArray()
+    require(bytes.size <= 12 * 1024 * 1024) { "Status image must be 12 MB or smaller." }
+    return bytes to "image/jpeg"
+}
+

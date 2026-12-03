@@ -8,3 +8,6 @@ local.properties
 keystore.properties
 .DS_Store
 Thumbs.db
+
+# Optional Firebase Android configuration; inject through CI secret instead of committing it.
+app/google-services.json

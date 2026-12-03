@@ -1,11 +1,16 @@
 # Ping release checklist
 
-- [ ] Supabase project is provisioned and the SQL migration ran without errors.
+- [ ] Existing Supabase project migrations are applied in order without resetting data.
+- [ ] Account-deletion and status-cleanup Edge Functions are deployed; Cron/Vault cleanup schedule is active.
 - [ ] Email provider and confirmation settings are reviewed.
-- [ ] GitHub Actions secrets contain only the Project URL and publishable key.
+- [ ] GitHub Actions contains only the Supabase URL and publishable key for the client build.
 - [ ] `Ping Android build` passes and the debug APK installs on a real device.
-- [ ] Two independently registered accounts can find each other and exchange text messages.
-- [ ] Group creation, image messages, delete, block and typing are tested.
-- [ ] Test network loss, airplane mode, expired sessions, process death and low-memory behavior.
-- [ ] Privacy policy, terms, support contact, abuse/report handling and deletion/export are implemented before public distribution.
-- [ ] E2EE, background push, offline outbox, threat model and independent security review are completed before making stronger privacy/security claims.
+- [ ] Two independently registered accounts can find each other and exchange text/media messages.
+- [ ] Group roles, adding/removing/leaving and ownership transfer are tested.
+- [ ] Abuse reporting, report privacy/rate limits, JSON export and test-account deletion are verified.
+- [ ] Offline text/media/edit/reaction retries survive process death and reconnect without duplicates.
+- [ ] Status media is physically cleaned after expiry by the scheduled function.
+- [ ] Optional Firebase push setup and background delivery are tested.
+- [ ] Privacy policy, terms, support contact, moderation response process and data-retention rules are in place before public distribution.
+- [ ] Signal Protocol E2EE and voice/video calls remain unimplemented in this source snapshot; do not claim otherwise.
+- [ ] Independent security review, release signing and accessibility/performance testing are completed before public distribution.

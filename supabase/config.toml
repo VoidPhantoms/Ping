@@ -1,0 +1,11 @@
+[functions.ping-delete-account]
+verify_jwt = true
+
+[functions.ping-cleanup-status]
+verify_jwt = false
+
+[functions.ping-push]
+verify_jwt = false
+
+[functions.ping-call-token]
+verify_jwt = true

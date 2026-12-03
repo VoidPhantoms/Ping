@@ -1,21 +1,26 @@
-# Ping 1.2.0 validation status
+# Ping 2.2 validation status — 3 December 2026
 
 ## Passed in this preparation environment
 
-- Combined project package was assembled from the uploaded Ping source and the REA reliability patch.
-- `python scripts/verify_project.py`: **80/80 static checks passed**.
-- The Android manifest parses as XML; required deep-link scheme and launcher declaration are present.
-- The supplied Ping logo remains a valid 1254 × 1254 PNG and is retained unchanged.
-- The Android build workflow uses `android-actions/setup-android@v4`, verifies the project, runs `testDebugUnitTest assembleDebug`, and uploads the debug APK.
-- The auth callback pure-JVM parser smoke checks were run during patch preparation; dedicated JUnit regression tests are included in the project.
-- The REA analysis workflow is included as a separate, read-only static-analysis lane.
+- `python scripts/verify_project.py`: static source/package verifier passed (**207/207 checks passed** after the final call-lifecycle hardening).
+- Android manifest parsed as XML.
+- `.github/workflows/android.yml` parsed as YAML.
+- The existing app label, package ID `com.voidphantoms.ping`, launcher icon reference and Ping logo are retained.
+- Source-level checks cover existing messaging/offline queue/group/account features plus LiveKit dependencies, call RPC wrappers, call screen controls, token-issuance authorization, call push payload, declined-invitation rejection and call cleanup after token failure.
+- New Kotlin model tests were added for voice calls, video calls and token parsing, but **were not executed** in this environment.
 
-## Not passed / still requires GitHub Actions or real devices
+## Not verified here
 
-- This container has no Gradle installation or Android SDK/ADB. The exact 1.2.0 merged UI source has not been compiled into an APK here.
-- The exact 1.2.0 Android unit-test suite has not been run here. GitHub Actions must report success after this snapshot is applied.
-- No live Supabase two-account/two-device messaging, image upload, read marker, block isolation or reconnect test was run here.
-- No on-device performance, battery, contrast, TalkBack, font-scaling, tablet or landscape review was run here.
-- No independent security assessment, penetration test, or end-to-end encryption review has been completed.
+- No Gradle installation, Android SDK or ADB was available. `testDebugUnitTest` and `assembleDebug` were **not run**, and no APK is included.
+- The call SQL migration was not executed against PostgreSQL/Supabase. RLS, locking, permissions, RPC return formats and concurrent call behavior require staging verification.
+- `ping-call-token` was not deployed or run with real Supabase/LiveKit secrets.
+- `ping-push` was not deployed or tested against Firebase/FCM. FCM configuration remains optional.
+- No two-account/two-device direct call, group call, video rendering, network transition, permission denial, lock-screen, or Samsung device testing was run.
+- The current call UI is foreground-bound. Persistent call media while backgrounded/locked, crashed-participant cleanup, and long-call token renewal are not implemented.
+- Signal Protocol E2EE, cryptographic identity/prekey/session lifecycle, key verification and secure multi-device recovery are **not implemented**. Existing AES-GCM is for the local offline queue only; it is not chat E2EE.
+- No independent penetration test, cryptographic protocol review, performance/load test, accessibility review or production SLA validation was completed.
+- The private `VoidPhantoms/Ping` GitHub repository was not changed. No remote commit or push was made. See `docs/FINAL_HANDOFF.md` for the exact delivery boundary.
 
-A prior green build of an earlier revision does not establish that this revised 1.2.0 source compiles. Run the included GitHub Actions workflow on this exact snapshot before installing it or treating it as a release candidate.
+## Release gate
+
+Static checks do not prove compilation, deployment or runtime behavior. Apply migrations to a staging Supabase project, deploy `ping-call-token`, configure LiveKit Cloud secrets, optionally deploy/configure FCM, run the Android Gradle workflow, install on multiple physical devices and complete `docs/QA_CHECKLIST.md` plus `docs/CALLS_AND_DEPLOYMENT.md` before treating this as a release candidate.

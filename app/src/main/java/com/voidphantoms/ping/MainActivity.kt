@@ -24,10 +24,13 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val pendingAuthCallback = mutableStateOf<Uri?>(null)
+    private val pendingConversationId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingAuthCallback.value = intent?.data
+        pendingConversationId.value = intent?.getStringExtra("conversation_id")
+            ?: intent?.getStringExtra("ping_conversation_id")
         window.statusBarColor = android.graphics.Color.rgb(10, 10, 10)
         window.navigationBarColor = android.graphics.Color.rgb(10, 10, 10)
         window.decorView.systemUiVisibility = 0
@@ -37,7 +40,9 @@ class MainActivity : ComponentActivity() {
                 PingRoot(
                     backend = backend,
                     authCallbackUri = pendingAuthCallback.value,
-                    onAuthCallbackHandled = { pendingAuthCallback.value = null }
+                    onAuthCallbackHandled = { pendingAuthCallback.value = null },
+                    notificationConversationId = pendingConversationId.value,
+                    onNotificationHandled = { pendingConversationId.value = null }
                 )
             }
         }
@@ -47,6 +52,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingAuthCallback.value = intent.data
+        pendingConversationId.value = intent.getStringExtra("conversation_id")
+            ?: intent.getStringExtra("ping_conversation_id")
     }
 }
 
@@ -54,7 +61,9 @@ class MainActivity : ComponentActivity() {
 private fun PingRoot(
     backend: PingBackend,
     authCallbackUri: Uri?,
-    onAuthCallbackHandled: () -> Unit
+    onAuthCallbackHandled: () -> Unit,
+    notificationConversationId: String?,
+    onNotificationHandled: () -> Unit
 ) {
     var session by remember { mutableStateOf(backend.currentSession()) }
     var profile by remember { mutableStateOf<PingProfile?>(null) }
@@ -130,7 +139,9 @@ private fun PingRoot(
                 session = session!!,
                 initialProfile = profile!!,
                 onSignedOut = signOut,
-                onProfileChanged = { profile = it }
+                onProfileChanged = { profile = it },
+                notificationConversationId = notificationConversationId,
+                onNotificationHandled = onNotificationHandled
             )
             else -> ProfileRecoveryScreen(
                 error = profileError,
