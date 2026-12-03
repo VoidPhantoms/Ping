@@ -294,14 +294,14 @@ class PingOfflineStore(context: Context) : SQLiteOpenHelper(context.applicationC
     @Synchronized fun recordTextFailure(nonce: String, deadLetter: Boolean) {
         writableDatabase.execSQL(
             "UPDATE pending_text SET sync_attempts=sync_attempts+1, sync_failed=? WHERE nonce=?",
-            arrayOf(if (deadLetter) 1 else 0, nonce)
+            arrayOf<Any>(if (deadLetter) 1 else 0, nonce)
         )
     }
 
     @Synchronized fun recordActionFailure(nonce: String, deadLetter: Boolean) {
         writableDatabase.execSQL(
             "UPDATE pending_actions SET sync_attempts=sync_attempts+1, sync_failed=? WHERE nonce=?",
-            arrayOf(if (deadLetter) 1 else 0, nonce)
+            arrayOf<Any>(if (deadLetter) 1 else 0, nonce)
         )
     }
 
